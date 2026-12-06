@@ -1,7 +1,7 @@
 const { google } = require("googleapis");
 
 const auth = new google.auth.GoogleAuth({
-  keyFile: "./keys/google-service-account.json",
+credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSONNONCRUDE),
   scopes: ["https://www.googleapis.com/auth/spreadsheets"],
 });
 

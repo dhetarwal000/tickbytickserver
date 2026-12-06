@@ -116,6 +116,9 @@ function closeWS() {
   unsubscribeToken();
   ws.close();
   ws = null;
+  flushBuffer().catch((err) => {
+    console.error("Error flushing buffer on close:", err.message);
+  });
   console.log("WS CLOSED MANUALLY");
 }
 
