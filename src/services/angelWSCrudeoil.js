@@ -78,6 +78,11 @@ function connectWS(session, token, exchangeType, onIdle) {
   });
 
   ws.on("tick", async (data) => {
+    // Ignore WebSocket heartbeat ("pong") or incomplete packets without token/price
+    if (!data || typeof data !== "object" || !data.token || data.last_traded_price === undefined) {
+      return;
+    }
+
     const signature = getTickSignature(data);
     if (signature && signature === lastTickSignature) {
       return;

@@ -31,7 +31,7 @@ function getLocalISTTime() {
  * Flushes to Google Sheets only when buffer.length >= MAX_ROWS.
  */
 async function appendTick(data) {
-  if (!data) return;
+  if (!data || typeof data !== "object" || !data.token || data.last_traded_price === undefined) return;
 
   const ltp = Number(data.last_traded_price || 0) / 100;
   const ltq = Number(data.last_traded_quantity || 0);
