@@ -3,7 +3,7 @@ const { google } = require("googleapis");
 const rawCreds = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
 
 const auth = new google.auth.GoogleAuth({
-  ...(rawCreds ? { credentials: JSON.parse(rawCreds) } : {}),
+  ...(rawCreds ? { credentials: process.env.GOOGLE_SERVICE_ACCOUNT_JSON } : {}),
   scopes: ["https://www.googleapis.com/auth/spreadsheets"],
 });
 
@@ -33,7 +33,7 @@ function getLocalISTTime() {
  * Flushes to Google Sheets only when buffer.length >= MAX_ROWS.
  */
 async function appendTick(data) {
-  if (!data) return;
+  if (!data || typeof data !== "object" || !data.token || data.last_traded_price === undefined) return;
 
   const ltp = Number(data.last_traded_price || 0) / 100;
   const ltq = Number(data.last_traded_quantity || 0);
@@ -49,8 +49,10 @@ async function appendTick(data) {
   const sellDepth = data.best_5_sell_data || [];
 
   const topBidPrice = buyDepth.length > 0 ? Number(buyDepth[0].price || 0) / 100 : ltp;
+  const topBidQty = buyDepth.length > 0 ? Number(buyDepth[0].quantity || 0) : 0;
   const lowestBidPrice = buyDepth.length > 0 ? Number(buyDepth[buyDepth.length - 1].price || 0) / 100 : topBidPrice;
   const topAskPrice = sellDepth.length > 0 ? Number(sellDepth[0].price || 0) / 100 : ltp;
+  const topAskQty = sellDepth.length > 0 ? Number(sellDepth[0].quantity || 0) : 0;
   const highestAskPrice = sellDepth.length > 0 ? Number(sellDepth[sellDepth.length - 1].price || 0) / 100 : topAskPrice;
 
   const horizontalSpread = Number((topAskPrice - topBidPrice).toFixed(2));
@@ -64,10 +66,11 @@ async function appendTick(data) {
   const best5BuyOrders = buyDepth.reduce((sum, level) => sum + Number(level.no_of_orders || 0), 0);
   const best5SellOrders = sellDepth.reduce((sum, level) => sum + Number(level.no_of_orders || 0), 0);
 
-  // Columns A:S -> time, token, ltp, ltq, avgPrice, volume, oi, oiChange,
+  // Columns A:W -> time, token, ltp, ltq, avgPrice, volume, oi, oiChange,
   // horizontalSpread, buyVerticalSpread, sellVerticalSpread, spreadDifference,
   // totalBuyQty, totalSellQty, rawBest5BuyQty, rawBest5SellQty,
-  // orderBookImbalance, best5BuyOrders, best5SellOrders
+  // orderBookImbalance, best5BuyOrders, best5SellOrders,
+  // topBidPrice, topBidQty, topAskPrice, topAskQty
   buffer.push([
     getLocalISTTime(),
     token,
@@ -88,6 +91,10 @@ async function appendTick(data) {
     orderBookImbalance,
     best5BuyOrders,
     best5SellOrders,
+    topBidPrice,
+    topBidQty,
+    topAskPrice,
+    topAskQty,
   ]);
 
   if (buffer.length >= MAX_ROWS) {
@@ -107,7 +114,7 @@ async function flushBuffer() {
   try {
     await sheets.spreadsheets.values.append({
       spreadsheetId: SPREADSHEET_ID,
-      range: "Sheet1!A:S",
+      range: "Sheet1!A:W",
       valueInputOption: "USER_ENTERED",
       insertDataOption: "INSERT_ROWS",
       requestBody: { values },
