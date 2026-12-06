@@ -1,27 +1,65 @@
 const { WebSocketV2 } = require("smartapi-javascript");
 const { appendTick, flushBuffer } = require("./sheetsServicecrudeoil");
-const { broadcastTick } = require("../websocket/wsBroadcaster");
+
+const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // Stop server as idle after 3 minutes with no new ticks
 
 let ws = null;
 let subscribedToken = null;
 let subscribedExchangeType = null;
-let currentSession = null;
-let reconnecting = false;
-let reconnectAttempts = 0;
-let reconnectTimer = null;
-let lastTickTime = Date.now();
-let intentionallyClosed = false;
+let idleTimer = null;
+let onIdleCallback = null;
+let lastTickSignature = null;
 
 function cleanVal(v) {
   if (!v) return "";
   return String(v).replace(/^["']|["']$/g, "").trim();
 }
 
-function connectWS(session, token, exchangeType) {
+function clearIdleTimer() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function resetIdleTimer() {
+  clearIdleTimer();
+  if (!onIdleCallback) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (onIdleCallback) {
+      onIdleCallback();
+    }
+  }, IDLE_TIMEOUT_MS);
+}
+
+function getTickSignature(data) {
+  if (!data) return null;
+  const topBid = data.best_5_buy_data?.[0];
+  const topAsk = data.best_5_sell_data?.[0];
+  return [
+    data.last_traded_price,
+    data.last_traded_quantity,
+    data.vol_traded,
+    data.last_traded_timestamp,
+    data.open_interest,
+    topBid?.price,
+    topBid?.quantity,
+    topAsk?.price,
+    topAsk?.quantity,
+  ].join("|");
+}
+
+function connectWS(session, token, exchangeType, onIdle) {
+  if (onIdle) {
+    onIdleCallback = onIdle;
+  }
+
   if (ws) {
     if (token && token !== subscribedToken) {
       subscribeToken(token, exchangeType);
     }
+    resetIdleTimer();
     return ws;
   }
 
@@ -29,7 +67,6 @@ function connectWS(session, token, exchangeType) {
     throw new Error("Cannot connect WebSocket: invalid session or missing jwtToken");
   }
 
-  currentSession = session;
   const clientCode = cleanVal(process.env.CLIENT_CODE);
   const apiKey = cleanVal(process.env.API_KEY);
 
@@ -41,9 +78,15 @@ function connectWS(session, token, exchangeType) {
   });
 
   ws.on("tick", async (data) => {
-    lastTickTime = Date.now();
+    const signature = getTickSignature(data);
+    if (signature && signature === lastTickSignature) {
+      return;
+    }
+    lastTickSignature = signature;
+    resetIdleTimer();
+
     try {
-      appendTick(data);
+      await appendTick(data);
     } catch (err) {
       console.error("Error appending tick:", err.message);
     }
@@ -54,15 +97,16 @@ function connectWS(session, token, exchangeType) {
   });
 
   ws.on("close", () => {
-    console.log("WS CLOSED");
+    clearIdleTimer();
     ws = null;
     subscribedToken = null;
     subscribedExchangeType = null;
+    lastTickSignature = null;
   });
 
   ws.connect()
     .then(() => {
-      console.log("WS CONNECTED");
+      resetIdleTimer();
       if (token && exchangeType !== undefined) {
         subscribeToken(token, exchangeType);
       }
@@ -90,7 +134,8 @@ function subscribeToken(token, exchangeType) {
   });
   subscribedToken = token;
   subscribedExchangeType = exchangeType;
-  console.log(`SUBSCRIBED token: ${token}, exchangeType: ${exchangeType}`);
+  lastTickSignature = null;
+  resetIdleTimer();
 }
 
 function unsubscribeToken() {
@@ -104,12 +149,15 @@ function unsubscribeToken() {
     exchangeType: subscribedExchangeType,
     tokens: [subscribedToken],
   });
-  console.log(`UNSUBSCRIBED token: ${subscribedToken}`);
   subscribedToken = null;
   subscribedExchangeType = null;
+  lastTickSignature = null;
 }
 
 function closeWS() {
+  clearIdleTimer();
+  onIdleCallback = null;
+  lastTickSignature = null;
   if (!ws) {
     return;
   }
@@ -119,7 +167,6 @@ function closeWS() {
   flushBuffer().catch((err) => {
     console.error("Error flushing buffer on close:", err.message);
   });
-  console.log("WS CLOSED MANUALLY");
 }
 
 function getWSStatus() {

@@ -110,7 +110,6 @@ async function flushBuffer() {
       insertDataOption: "INSERT_ROWS",
       requestBody: { values },
     });
-    console.log(`[Google Sheets Crude Oil] Flushed ${values.length} rows to Sheet1`);
   } catch (err) {
     console.error("Error writing to Google Sheets:", err.message);
     buffer.unshift(...values);

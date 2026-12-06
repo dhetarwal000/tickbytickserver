@@ -58,9 +58,6 @@ const PORT = process.env.PORT || 3000;
 app.listen(
   PORT,
   () => {
-    console.log(`==================================================`);
     console.log(`Server running on port ${PORT}`);
-    console.log(`Environment check: API_KEY=${process.env.API_KEY ? "OK" : "MISSING"}, CLIENT_CODE=${process.env.CLIENT_CODE ? "OK" : "MISSING"}`);
-    console.log(`==================================================`);
   },
 );
