@@ -1,7 +1,9 @@
 const { google } = require("googleapis");
 
+const rawCreds = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+
 const auth = new google.auth.GoogleAuth({
-  credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
+  ...(rawCreds ? { credentials: JSON.parse(rawCreds) } : {}),
   scopes: ["https://www.googleapis.com/auth/spreadsheets"],
 });
 
@@ -10,11 +12,20 @@ const sheets = google.sheets({
   auth,
 });
 
-const SPREADSHEET_ID = process.env.SPREADSHEET_ID;
+const SPREADSHEET_ID = process.env.SPREADSHEET_ID_CRUDEOIL || process.env.SPREADSHEET_ID;
 const buffer = [];
-const MAX_ROWS = 100; // Flush only when buffer reaches MAX_ROWS (no timer-based flushing)
+const MAX_ROWS = 100;
+const FLUSH_INTERVAL_MS = 15000;
 
 let isFlushing = false;
+
+setInterval(() => {
+  if (buffer.length > 0) {
+    flushBuffer().catch((err) => {
+      console.error("Scheduled flush error:", err.message);
+    });
+  }
+}, FLUSH_INTERVAL_MS);
 
 function getLocalISTTime() {
   return new Intl.DateTimeFormat("en-IN", {
@@ -105,6 +116,11 @@ async function appendTick(data) {
  */
 async function flushBuffer() {
   if (isFlushing || !buffer.length) return;
+  if (!SPREADSHEET_ID) {
+    console.error("Error writing to Google Sheets: SPREADSHEET_ID_CRUDEOIL / SPREADSHEET_ID is not set");
+    buffer.length = 0;
+    return;
+  }
 
   isFlushing = true;
   const values = buffer.splice(0, buffer.length);
