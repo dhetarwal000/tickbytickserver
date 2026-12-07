@@ -1,9 +1,7 @@
 const { google } = require("googleapis");
 
-const rawCreds = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
-
 const auth = new google.auth.GoogleAuth({
- credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
+  credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
   scopes: ["https://www.googleapis.com/auth/spreadsheets"],
 });
 
@@ -12,7 +10,7 @@ const sheets = google.sheets({
   auth,
 });
 
-const SPREADSHEET_ID = process.env.SPREADSHEET_ID_CRUDEOIL;
+const SPREADSHEET_ID = process.env.SPREADSHEET_ID;
 const buffer = [];
 const MAX_ROWS = 100; // Flush only when buffer reaches MAX_ROWS (no timer-based flushing)
 
