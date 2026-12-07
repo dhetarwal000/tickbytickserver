@@ -3,7 +3,7 @@ const { google } = require("googleapis");
 const rawCreds = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
 
 const auth = new google.auth.GoogleAuth({
-  ...(rawCreds ? { credentials: process.env.GOOGLE_SERVICE_ACCOUNT_JSON } : {}),
+ credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
   scopes: ["https://www.googleapis.com/auth/spreadsheets"],
 });
 
