@@ -133,7 +133,6 @@ async function flushBuffer() {
       insertDataOption: "INSERT_ROWS",
       requestBody: { values },
     });
-    console.log(`[Sheets Crude] Flushed ${values.length} rows`);
   } catch (err) {
     console.error("Error writing to Google Sheets:", err.message);
     buffer.unshift(...values);
