@@ -9,6 +9,7 @@ let subscribedExchangeType = null;
 let idleTimer = null;
 let onIdleCallback = null;
 let lastTickSignature = null;
+let activeConnectionId = 0;
 
 function cleanVal(v) {
   if (!v) return "";
@@ -27,6 +28,7 @@ function resetIdleTimer() {
   if (!onIdleCallback) return;
   idleTimer = setTimeout(() => {
     idleTimer = null;
+    console.log("[WS Crude] No new ticks for 3 minutes, stopping as idle.");
     if (onIdleCallback) {
       onIdleCallback();
     }
@@ -56,11 +58,11 @@ function connectWS(session, token, exchangeType, onIdle) {
   }
 
   if (ws) {
-    if (token && token !== subscribedToken) {
+    if (token !== undefined && exchangeType !== undefined) {
       subscribeToken(token, exchangeType);
     }
     resetIdleTimer();
-    return ws;
+    return Promise.resolve(ws);
   }
 
   if (!session || !session.jwtToken) {
@@ -69,6 +71,7 @@ function connectWS(session, token, exchangeType, onIdle) {
 
   const clientCode = cleanVal(process.env.CLIENT_CODE);
   const apiKey = cleanVal(process.env.API_KEY);
+  const connId = ++activeConnectionId;
 
   ws = new WebSocketV2({
     clientcode: clientCode,
@@ -77,7 +80,17 @@ function connectWS(session, token, exchangeType, onIdle) {
     feedtype: session.feedToken,
   });
 
+  // Enable built-in simple reconnection if Angel One drops the socket
+  if (typeof ws.reconnection === "function") {
+    ws.reconnection("simple", 3000, 1);
+  }
+
   ws.on("tick", async (data) => {
+    // Ignore stale callbacks stored in smartapi-javascript module-level triggers array
+    if (connId !== activeConnectionId || !ws) {
+      return;
+    }
+
     // Ignore WebSocket heartbeat ("pong") or incomplete packets without token/price
     if (!data || typeof data !== "object" || !data.token || data.last_traded_price === undefined) {
       return;
@@ -97,50 +110,55 @@ function connectWS(session, token, exchangeType, onIdle) {
     }
   });
 
-  ws.on("error", (err) => {
-    console.error("WS ERROR:", err);
-  });
-
-  ws.on("close", () => {
-    clearIdleTimer();
-    ws = null;
-    subscribedToken = null;
-    subscribedExchangeType = null;
-    lastTickSignature = null;
-  });
-
-  ws.connect()
+  return ws
+    .connect()
     .then(() => {
+      if (connId !== activeConnectionId) return ws;
+      console.log("[WS Crude] Connected");
       resetIdleTimer();
       if (token && exchangeType !== undefined) {
         subscribeToken(token, exchangeType);
       }
+      return ws;
     })
     .catch((err) => {
       console.error("WS connect error:", err);
+      if (connId === activeConnectionId) {
+        ws = null;
+      }
+      throw err;
     });
-
-  return ws;
 }
 
 function subscribeToken(token, exchangeType) {
   if (!ws) {
     throw new Error("WS not connected");
   }
+
+  const normToken = String(token).trim();
+  const normExch = Number(exchangeType);
+
+  if (subscribedToken === normToken && subscribedExchangeType === normExch) {
+    resetIdleTimer();
+    return;
+  }
+
   if (subscribedToken) {
     unsubscribeToken();
   }
+
   ws.fetchData({
     correlationID: "market",
     action: 1,
     mode: 3,
-    exchangeType: exchangeType,
-    tokens: [token],
+    exchangeType: normExch,
+    tokens: [normToken],
   });
-  subscribedToken = token;
-  subscribedExchangeType = exchangeType;
+  subscribedToken = normToken;
+  subscribedExchangeType = normExch;
   lastTickSignature = null;
   resetIdleTimer();
+  console.log(`[WS Crude] Subscribed token: ${normToken}, exchangeType: ${normExch}`);
 }
 
 function unsubscribeToken() {
@@ -160,6 +178,7 @@ function unsubscribeToken() {
 }
 
 function closeWS() {
+  activeConnectionId++;
   clearIdleTimer();
   onIdleCallback = null;
   lastTickSignature = null;

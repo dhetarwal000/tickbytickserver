@@ -90,16 +90,15 @@ function subscribe(req, res) {
         message: "token and exchangeType are required",
       });
     }
-    unsubscribeToken();
     subscribeToken(
       token,
       exchangeType
     );
-    currentToken = token;
+    currentToken = String(token).trim();
     res.json({
       success: true,
-      token,
-      exchangeType,
+      token: currentToken,
+      exchangeType: Number(exchangeType),
     });
   } catch (err) {
     console.error("[subscribe] Error:", err.message);
